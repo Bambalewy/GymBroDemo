@@ -18,7 +18,7 @@ const LOCAL_KEY = "davide-gym-demo-v1";
 const SCHEMA_VERSION = 1;
 // Versione mostrata in Impostazioni: il numero si alza a mano quando cambiano le funzioni;
 // la data la scrive "Aggiorna app.bat" in build.js a ogni pubblicazione.
-const APP_VERSION = "2.0";
+const APP_VERSION = "2.1";
 const APP_BUILD = (typeof window !== "undefined" && window.APP_BUILD) || "";
 
 // DEMO_MODE: in questa build il login Google Drive e' disattivato.
@@ -156,6 +156,7 @@ const I18N = {
     replaceTitle: "Sostituisci esercizio", replaceHint: "Scegli il nuovo esercizio: resta in questa posizione e prende pesi e reps della sua ultima sessione.",
     groupVol: "Volume per gruppo", groupVolToday: "oggi", moveUp: "Sposta su", moveDown: "Sposta giù",
     cancelReplace: "Annulla sostituzione",
+    backExit: "Premi ancora indietro per uscire",
     weightCol: "Peso ({u})", weightShort: "Peso", repsCol: "Reps", dropWeightCol: "↓ Drop",
     addSet: "+ serie", applyFirst: "📋 Applica 1ª serie a tutte",
     notePh: "Nota (facoltativa, es. sensazioni, tecnica...)", otherPh: "es. 3x15, oppure 2 min",
@@ -199,6 +200,7 @@ const I18N = {
     replaceTitle: "Replace exercise", replaceHint: "Pick the new exercise: it keeps this position and loads weights and reps from its last session.",
     groupVol: "Volume by muscle group", groupVolToday: "today", moveUp: "Move up", moveDown: "Move down",
     cancelReplace: "Cancel replace",
+    backExit: "Press back again to exit",
     weightCol: "Weight ({u})", weightShort: "Weight", repsCol: "Reps", dropWeightCol: "↓ Drop",
     addSet: "+ set", applyFirst: "📋 Apply set 1 to all",
     notePh: "Note (optional, e.g. feel, technique...)", otherPh: "e.g. 3x15, or 2 min",
@@ -532,11 +534,33 @@ function Spark({ values }) {
   return <svg width={w} height={h} style={{ display: "block" }}><path d={d} fill="none" stroke="#D6E24B" strokeWidth="1.5" /></svg>;
 }
 
+/* =========================================================
+   Tasto indietro del telefono
+   Le schermate interne (es. Progressi) registrano qui cosa fare con "indietro":
+   la funzione restituisce true se ha chiuso/riportato indietro qualcosa.
+   ========================================================= */
+const backHandlers = [];
+function useBackHandler(fn) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    const h = () => ref.current();
+    backHandlers.push(h);
+    return () => { const i = backHandlers.indexOf(h); if (i >= 0) backHandlers.splice(i, 1); };
+  }, []);
+}
+
 function TrendPage({ sessions, exercisesById, exName, catName, lbl, t }) {
   const [range, setRange] = useState(12); // settimane
   const [group, setGroup] = useState(null);
   const [exId, setExId] = useState(null);
   const [metric, setMetric] = useState("e1rm");
+  // Indietro del telefono: esercizio -> gruppo -> elenco gruppi
+  useBackHandler(() => {
+    if (exId) { setExId(null); return true; }
+    if (group) { setGroup(null); return true; }
+    return false;
+  });
   const today = todayISO();
   const from = addDaysISO(today, -range * 7 + 1);
 
@@ -754,6 +778,78 @@ function GymAgent() {
   const dataRef = useRef(data);
   dataRef.current = data;
   const currentSessionIdRef = useRef(null);
+
+  /* --- tasto indietro del telefono: torna dov'eri invece di chiudere l'app ---
+     Prima chiude quello che è aperto nella scheda (elenchi, sostituzione, rinomina...),
+     poi torna alla scheda precedente; solo dalla prima schermata, premuto due volte, esce. */
+  const [exitHint, setExitHint] = useState(false);
+  const tabStackRef = useRef([]);
+  const prevTabRef = useRef(tab);
+  const backNavRef = useRef(false);
+  useEffect(() => {
+    if (prevTabRef.current === tab) return;
+    if (!backNavRef.current) {
+      tabStackRef.current.push(prevTabRef.current);
+      if (tabStackRef.current.length > 15) tabStackRef.current.shift();
+    }
+    backNavRef.current = false;
+    prevTabRef.current = tab;
+  }, [tab]);
+  const handleBackRef = useRef(null);
+  handleBackRef.current = () => {
+    for (let i = backHandlers.length - 1; i >= 0; i--) { if (backHandlers[i]()) return true; }
+    if (tab === "log") {
+      if (replacingId) { setReplacingId(null); setNewExOpen(false); return true; }
+      if (renamingId) { setRenamingId(null); return true; }
+      if (restOpenId) { setRestOpenId(null); return true; }
+      if (newExOpen) { setNewExOpen(false); return true; }
+      if (pickerOpen) { setPickerOpen(false); return true; }
+    }
+    if (tab === "history" && expandedSession) { setExpandedSession(null); return true; }
+    if (tab === "weight" && wPasteOpen) { setWPasteOpen(false); return true; }
+    if (tab === "library") {
+      if (renamingId) { setRenamingId(null); return true; }
+      if (expandedExercise) { setExpandedExercise(null); return true; }
+    }
+    if (tab === "settings") {
+      if (confirmReset) { setConfirmReset(false); return true; }
+      if (showImport) { setShowImport(false); return true; }
+      if (exportText) { setExportText(null); return true; }
+    }
+    const stack = tabStackRef.current;
+    while (stack.length) {
+      const prev = stack.pop();
+      if (prev !== tab) { backNavRef.current = true; setTab(prev); return true; }
+    }
+    if (tab !== "log") { backNavRef.current = true; setTab("log"); return true; }
+    return false;
+  };
+  useEffect(() => {
+    // "armed" = c'è una voce di cronologia in più che assorbe il tasto indietro
+    let armed = !!(window.history.state && window.history.state.gaBack);
+    let timer = null;
+    const arm = () => {
+      if (armed) return;
+      try { window.history.pushState({ gaBack: 1 }, ""); armed = true; } catch (e) {}
+    };
+    const onPop = () => {
+      armed = false;
+      clearTimeout(timer);
+      if (handleBackRef.current()) { setExitHint(false); arm(); return; }
+      // prima schermata, niente da chiudere: un secondo "indietro" entro poco esce davvero
+      setExitHint(true);
+      timer = setTimeout(() => { setExitHint(false); arm(); }, 2500);
+    };
+    // il browser considera valida la voce solo dopo un tocco: la creo al primo tocco
+    const onTouch = () => { clearTimeout(timer); setExitHint(false); arm(); };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("pointerdown", onTouch, true);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("pointerdown", onTouch, true);
+    };
+  }, []);
 
   /* --- init Google auth appena lo script GIS è pronto --- */
   useEffect(() => {
@@ -1474,6 +1570,9 @@ function GymAgent() {
         .ga-stat { flex:1; min-width:0; background:#1c1c19; border:1px solid #26241f; border-radius:8px; padding:10px; }
       `}</style>
 
+      {exitHint && (
+        <div style={{ position: "fixed", left: "50%", bottom: 28, transform: "translateX(-50%)", background: "#2a2823", color: "#f0ede4", border: "1px solid #3a372f", borderRadius: 20, padding: "8px 16px", fontSize: 13, zIndex: 1000, whiteSpace: "nowrap", pointerEvents: "none" }}>{t("backExit")}</div>
+      )}
       <div style={{ padding: "20px 20px 0 20px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "0.02em" }}>🏋️ BACK TO BACK GYM</span>
