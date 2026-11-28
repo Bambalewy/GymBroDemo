@@ -18,7 +18,7 @@ const LOCAL_KEY = "davide-gym-demo-v1";
 const SCHEMA_VERSION = 1;
 // Versione mostrata in Impostazioni: il numero si alza a mano quando cambiano le funzioni;
 // la data la scrive "Aggiorna app.bat" in build.js a ogni pubblicazione.
-const APP_VERSION = "2.1";
+const APP_VERSION = "2.2";
 const APP_BUILD = (typeof window !== "undefined" && window.APP_BUILD) || "";
 
 // DEMO_MODE: in questa build il login Google Drive e' disattivato.
@@ -160,7 +160,7 @@ const I18N = {
     weightCol: "Peso ({u})", weightShort: "Peso", repsCol: "Reps", dropWeightCol: "↓ Drop",
     addSet: "+ serie", applyFirst: "📋 Applica 1ª serie a tutte",
     notePh: "Nota (facoltativa, es. sensazioni, tecnica...)", otherPh: "es. 3x15, oppure 2 min",
-    savePartial: "💾 Salva parziale (continua)", saveFinal: "✅ Salva allenamento",
+    savePartial: "💾 Salva parziale (continua)", savePartialShort: "💾 Salva parziale", partialSaved: "✓ Salvato", saveFinal: "✅ Salva allenamento",
     trR4: "4 sett", trR12: "12 sett", trR26: "6 mesi", trStable: "stabile", trNeedMore: "Servono almeno 2 sessioni per il grafico",
     trSetsWeek: "Serie a settimana, per gruppo (tocca un gruppo)", trArrowInfo: "Freccia: volume delle ultime 4 settimane rispetto alle 4 precedenti.",
     trAllGroups: "‹ Tutti i gruppi", trBack: "‹ Indietro", trGroupVol: "Volume settimanale (kg × rip)", trExList: "Esercizi · massimale stimato",
@@ -204,7 +204,7 @@ const I18N = {
     weightCol: "Weight ({u})", weightShort: "Weight", repsCol: "Reps", dropWeightCol: "↓ Drop",
     addSet: "+ set", applyFirst: "📋 Apply set 1 to all",
     notePh: "Note (optional, e.g. feel, technique...)", otherPh: "e.g. 3x15, or 2 min",
-    savePartial: "💾 Save progress (continue)", saveFinal: "✅ Save workout",
+    savePartial: "💾 Save progress (continue)", savePartialShort: "💾 Save progress", partialSaved: "✓ Saved", saveFinal: "✅ Save workout",
     trR4: "4 wk", trR12: "12 wk", trR26: "6 mo", trStable: "steady", trNeedMore: "At least 2 sessions needed for the chart",
     trSetsWeek: "Sets per week, by muscle group (tap a group)", trArrowInfo: "Arrow: volume of the last 4 weeks vs the previous 4.",
     trAllGroups: "‹ All groups", trBack: "‹ Back", trGroupVol: "Weekly volume (kg × reps)", trExList: "Exercises · estimated 1RM",
@@ -732,6 +732,7 @@ function GymAgent() {
   const [sessionDate, setSessionDate] = useState(todayISO());
   const [pickerOpen, setPickerOpen] = useState(false);
   const [today, setToday] = useState({});
+  const [partialSavedAt, setPartialSavedAt] = useState(0); // feedback "Salvato" del tasto salva parziale
   const [editingId, setEditingId] = useState(null); // sessione in modifica (esclusa da "ultima volta" e note precedenti)
   const [renamingId, setRenamingId] = useState(null); // esercizio personalizzato in rinomina
   const [renameVal, setRenameVal] = useState("");
@@ -1329,6 +1330,7 @@ function GymAgent() {
     // La sessione appena salvata diventa "quella in modifica": non compare nelle note precedenti.
     setEditingId(currentSessionIdRef.current);
     persist({ ...data, sessions: nextSessions });
+    if (!final) setPartialSavedAt(Date.now());
     if (final) {
       setToday({});
       setSessionDate(todayISO());
@@ -1337,6 +1339,12 @@ function GymAgent() {
       setTab("history");
     }
   }
+
+  useEffect(() => {
+    if (!partialSavedAt) return;
+    const id = setTimeout(() => setPartialSavedAt(0), 1800);
+    return () => clearTimeout(id);
+  }, [partialSavedAt]);
 
   /* --- Peso corporeo --- */
   const bodyWeights = useMemo(
@@ -1609,12 +1617,16 @@ function GymAgent() {
             )}
 
             {(() => {
+              if (Object.keys(today).length === 0) return null;
               const rows = groupVolumeRows();
-              if (rows.length === 0) return null;
+              const justSaved = partialSavedAt > 0;
               return (
                 <div className="ga-mono" style={{ position: "sticky", top: 0, zIndex: 5, background: "#121210", margin: "0 -8px 12px", padding: "6px 8px" }}>
                   <div style={{ background: "#22211c", border: "1px solid #D6E24B", borderRadius: 8, padding: "7px 10px" }}>
-                    <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9a978c", marginBottom: 2 }}>🏋️ {t("groupVol")}</div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: rows.length ? 4 : 0 }}>
+                      <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9a978c" }}>{rows.length ? <>🏋️ {t("groupVol")}</> : null}</div>
+                      <button className="ga-btn" style={{ padding: "5px 10px", fontSize: 12, whiteSpace: "nowrap", fontFamily: "system-ui, sans-serif", flexShrink: 0, ...(justSaved ? { borderColor: "#8FD694", color: "#8FD694" } : {}) }} onClick={() => saveSession(false)}>{justSaved ? t("partialSaved") : t("savePartialShort")}</button>
+                    </div>
                     {rows.map((r) => {
                       const last = r.prev[0];
                       const diff = last ? r.vol - last.vol : null;
