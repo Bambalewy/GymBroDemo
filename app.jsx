@@ -177,7 +177,7 @@ const I18N = {
     unitPh: "Unità di misura (es. kg, lb, kg/lato)", createReplace: "Crea e sostituisci", createAdd: "Crea e aggiungi", cancel: "Annulla",
     driveTitle: "Sincronizzazione Google Drive", signIn: "🔐 Accedi con Google",
     driveInfo: "I dati vengono salvati in una cartella riservata all'app nel tuo Google Drive, non visibile tra i tuoi file normali. Accedendo con lo stesso account da un altro dispositivo, i dati si sincronizzano automaticamente.",
-    appVersion: "Versione app", backupTitle: "Backup manuale (paracadute extra)", exportBackup: "⬇️ Esporta backup (file)", importData: "Importa dati",
+    appVersion: "Versione app", rightsReserved: "Tutti i diritti riservati", backupTitle: "Backup manuale (paracadute extra)", exportBackup: "⬇️ Esporta backup (file)", importData: "Importa dati",
     importPh: "...oppure incolla qui il testo esportato", importWarn: "Attenzione: sostituisce tutti i dati.", importConfirm: "Conferma importazione",
     importInvalid: "Formato non valido.", importOk: "Importazione riuscita: {n} sessioni caricate.", importUnrecognized: "Testo non riconosciuto.",
     languageTitle: "Lingua", languageInfo: "Cambia menu e testi dell'app, non quello che hai scritto tu. Vale solo per questo dispositivo.",
@@ -221,7 +221,7 @@ const I18N = {
     unitPh: "Unit (e.g. kg, lb, kg/side)", createReplace: "Create and replace", createAdd: "Create and add", cancel: "Cancel",
     driveTitle: "Google Drive sync", signIn: "🔐 Sign in with Google",
     driveInfo: "Your data is saved in an app-only folder in your Google Drive, hidden from your normal files. Sign in with the same account on another device and your data syncs automatically.",
-    appVersion: "App version", backupTitle: "Manual backup (extra safety net)", exportBackup: "⬇️ Export backup (file)", importData: "Import data",
+    appVersion: "App version", rightsReserved: "All rights reserved", backupTitle: "Manual backup (extra safety net)", exportBackup: "⬇️ Export backup (file)", importData: "Import data",
     importPh: "...or paste the exported text here", importWarn: "Warning: this replaces all data.", importConfirm: "Confirm import",
     importInvalid: "Invalid format.", importOk: "Import successful: {n} sessions loaded.", importUnrecognized: "Text not recognized.",
     languageTitle: "Language", languageInfo: "Changes the app's menus and labels, not what you wrote. Applies to this device only.",
@@ -2102,6 +2102,7 @@ function GymAgent() {
               <span style={{ color: "#9a978c" }}>{t("appVersion")}</span>
               <span><b>{APP_VERSION}</b>{APP_BUILD ? <span style={{ color: "#9a978c" }}> · {APP_BUILD}</span> : null}</span>
             </div>
+            <div style={{ textAlign: "center", fontSize: 12, color: "#9a978c", marginTop: 10 }}>© 2026 Davide · {t("rightsReserved")}</div>
           </div>
         )}
       </div>
