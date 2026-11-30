@@ -18,7 +18,7 @@ const LOCAL_KEY = "davide-gym-demo-v1";
 const SCHEMA_VERSION = 1;
 // Versione mostrata in Impostazioni: il numero si alza a mano quando cambiano le funzioni;
 // la data la scrive "Aggiorna app.bat" in build.js a ogni pubblicazione.
-const APP_VERSION = "2.2";
+const APP_VERSION = "2.3";
 const APP_BUILD = (typeof window !== "undefined" && window.APP_BUILD) || "";
 
 // DEMO_MODE: in questa build il login Google Drive e' disattivato.
@@ -171,7 +171,7 @@ const I18N = {
     prevNotes: "📝 Note precedenti", showMore: "mostra altre ({n})", hide: "nascondi",
     seeTrend: "Vedi andamento esercizio:", allSessions: "-- tutte le sessioni --", thDate: "Data", thSets: "Serie",
     noHistoryEx: "Nessuno storico per questo esercizio.", noWorkouts: "Ancora nessun allenamento registrato.",
-    nExercises: "{n} esercizi", edit: "Modifica", duplicate: "📋 Duplica (oggi)", del: "🗑 Elimina",
+    nExercises: "{n} esercizi", titleMore: "{e} + altri {n}", titleMore1: "{e} + 1 altro", rename: "✏️ Rinomina", renamePh: "Auto: {a}", renameOk: "Salva", edit: "Modifica", duplicate: "📋 Duplica (oggi)", del: "🗑 Elimina",
     noHistory: "Nessuno storico.", free: "libero",
     newCustom: "➕ Nuovo esercizio personalizzato", exNamePh: "Nome esercizio", typeWeight: "A peso", typeOther: "Libero (reps/tempo)",
     unitPh: "Unità di misura (es. kg, lb, kg/lato)", createReplace: "Crea e sostituisci", createAdd: "Crea e aggiungi", cancel: "Annulla",
@@ -215,7 +215,7 @@ const I18N = {
     prevNotes: "📝 Previous notes", showMore: "show more ({n})", hide: "hide",
     seeTrend: "Exercise progress:", allSessions: "-- all sessions --", thDate: "Date", thSets: "Sets",
     noHistoryEx: "No history for this exercise.", noWorkouts: "No workouts logged yet.",
-    nExercises: "{n} exercises", edit: "Edit", duplicate: "📋 Duplicate (today)", del: "🗑 Delete",
+    nExercises: "{n} exercises", titleMore: "{e} + {n} more", titleMore1: "{e} + 1 more", rename: "✏️ Rename", renamePh: "Auto: {a}", renameOk: "Save", edit: "Edit", duplicate: "📋 Duplicate (today)", del: "🗑 Delete",
     noHistory: "No history.", free: "free",
     newCustom: "➕ New custom exercise", exNamePh: "Exercise name", typeWeight: "Weighted", typeOther: "Free (reps/time)",
     unitPh: "Unit (e.g. kg, lb, kg/side)", createReplace: "Create and replace", createAdd: "Create and add", cancel: "Cancel",
@@ -728,6 +728,9 @@ function GymAgent() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [historyFilter, setHistoryFilter] = useState("");
   const [expandedSession, setExpandedSession] = useState(null);
+  const [renaming, setRenaming] = useState(null); // id della sessione che si sta rinominando nello storico
+  const [renameText, setRenameText] = useState("");
+  const [curTitle, setCurTitle] = useState(""); // nome manuale ereditato quando si duplica una sessione
   const [expandedExercise, setExpandedExercise] = useState(null);
   const [sessionDate, setSessionDate] = useState(todayISO());
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -1007,6 +1010,46 @@ function GymAgent() {
       .map((s) => ({ date: s.date, entry: s.entries.find((e) => e.exerciseId === exerciseId) }));
   }
 
+  /* Titolo della sessione nello storico (30/11/2026).
+     Un nome scritto a mano vince sempre. Altrimenti: gruppi muscolari con almeno
+     TITLE_MIN_SETS serie, massimo 3, dal più allenato (Gambe = quadricipiti, femorali,
+     glutei e polpacci insieme). Se nessun gruppo arriva alla soglia: "primo esercizio + altri N". */
+  const TITLE_MIN_SETS = 3;
+  function titleGroupOf(ex) {
+    return ex.category;
+  }
+  const titleGroupName = catName;
+  function sessionTitle(s) {
+    if (s.title) return s.title;
+    const entries = s.entries || [];
+    const cnt = {}, order = [];
+    entries.forEach((e) => {
+      const ex = exercisesById[e.exerciseId];
+      if (!ex) return;
+      const g = titleGroupOf(ex);
+      if (!g) return;
+      if (!(g in cnt)) { cnt[g] = 0; order.push(g); }
+      cnt[g] += Array.isArray(e.sets) && e.sets.length ? e.sets.length : 1;
+    });
+    const top = order.filter((g) => cnt[g] >= TITLE_MIN_SETS)
+      .sort((a, b) => cnt[b] - cnt[a] || order.indexOf(a) - order.indexOf(b))
+      .slice(0, 3);
+    if (top.length) return top.map(titleGroupName).join(" + ");
+    const first = entries.map((e) => exercisesById[e.exerciseId]).find(Boolean);
+    if (!first) return "";
+    const more = entries.length - 1;
+    return more > 1 ? t("titleMore", { e: exName(first), n: more }) : more === 1 ? t("titleMore1", { e: exName(first) }) : exName(first);
+  }
+  function renameSession(id) {
+    const title = renameText.trim().slice(0, 60);
+    persist({ ...data, sessions: data.sessions.map((s) => {
+      if (s.id !== id) return s;
+      const { title: _old, ...rest } = s;
+      return title ? { ...rest, title } : rest;
+    }) });
+    setRenaming(null);
+  }
+
   function deleteSession(sessionId) {
     persist({ ...data, sessions: data.sessions.filter((s) => s.id !== sessionId) });
   }
@@ -1051,6 +1094,7 @@ function GymAgent() {
   function duplicateSession(session) {
     currentSessionIdRef.current = null;
     setEditingId(null);
+    setCurTitle(session.title || ""); // il nome scritto a mano passa alla copia
     setToday(entriesToToday(session.entries, false)); // note nuove vuote: le vecchie si vedono in "Note precedenti"
     setOpenNotes({});
     setSessionDate(todayISO());
@@ -1062,6 +1106,7 @@ function GymAgent() {
     // snapshot di `data`). Teniamo l'id: saveSession fara' l'update in-place.
     currentSessionIdRef.current = session.id;
     setEditingId(session.id);
+    setCurTitle("");
     setToday(entriesToToday(session.entries, true));
     setOpenNotes({});
     setSessionDate(session.date);
@@ -1321,11 +1366,11 @@ function GymAgent() {
     const existingId = currentSessionIdRef.current;
     let nextSessions;
     if (existingId && data.sessions.some((s) => s.id === existingId)) {
-      nextSessions = data.sessions.map((s) => (s.id === existingId ? { id: existingId, date: sessionDate, entries: cleaned } : s));
+      nextSessions = data.sessions.map((s) => (s.id === existingId ? { ...s, id: existingId, date: sessionDate, entries: cleaned } : s));
     } else {
       const newId = uid();
       currentSessionIdRef.current = newId;
-      nextSessions = [...data.sessions, { id: newId, date: sessionDate, entries: cleaned }];
+      nextSessions = [...data.sessions, { id: newId, date: sessionDate, entries: cleaned, ...(curTitle ? { title: curTitle } : {}) }];
     }
     // La sessione appena salvata diventa "quella in modifica": non compare nelle note precedenti.
     setEditingId(currentSessionIdRef.current);
@@ -1333,6 +1378,7 @@ function GymAgent() {
     if (!final) setPartialSavedAt(Date.now());
     if (final) {
       setToday({});
+      setCurTitle("");
       setSessionDate(todayISO());
       currentSessionIdRef.current = null;
       setEditingId(null);
@@ -1859,9 +1905,12 @@ function GymAgent() {
                 {sortedSessions.length === 0 && <div style={{ color: "#9a978c" }}>{t("noWorkouts")}</div>}
                 {sortedSessions.map((s) => (
                   <div key={s.id} style={{ marginBottom: 8, border: "1px solid #26241f", borderRadius: 8, overflow: "hidden" }}>
-                    <div onClick={() => setExpandedSession(expandedSession === s.id ? null : s.id)} style={{ padding: "10px 14px", background: "#1c1c19", cursor: "pointer", display: "flex", justifyContent: "space-between" }}>
-                      <span className="ga-mono">{fmtDate(s.date)}</span>
-                      <span style={{ fontSize: 12, color: "#9a978c" }}>{t("nExercises", { n: s.entries.length })} {expandedSession === s.id ? "▲" : "▼"}</span>
+                    <div onClick={() => setExpandedSession(expandedSession === s.id ? null : s.id)} style={{ padding: "10px 14px", background: "#1c1c19", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                      <span style={{ minWidth: 0 }}>
+                        <span className="ga-mono">{fmtDate(s.date)}</span>
+                        {(() => { const ti = sessionTitle(s); return ti ? <span style={{ marginLeft: 8, fontWeight: 600 }}>· {ti}</span> : null; })()}
+                      </span>
+                      <span style={{ fontSize: 12, color: "#9a978c", flexShrink: 0 }}>{t("nExercises", { n: s.entries.length })} {expandedSession === s.id ? "▲" : "▼"}</span>
                     </div>
                     {expandedSession === s.id && (
                       <div style={{ padding: "10px 14px" }}>
@@ -1880,7 +1929,17 @@ function GymAgent() {
                             </div>
                           );
                         })}
+                        {renaming === s.id && (
+                          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                            <input className="ga-input" style={{ flex: 1, minWidth: 160 }} autoFocus maxLength={60} value={renameText}
+                              placeholder={t("renamePh", { a: sessionTitle({ ...s, title: "" }) })}
+                              onChange={(e) => setRenameText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") renameSession(s.id); }} />
+                            <button className="ga-btn ga-btn-accent" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => renameSession(s.id)}>{t("renameOk")}</button>
+                            <button className="ga-btn" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => setRenaming(null)}>{t("cancel")}</button>
+                          </div>
+                        )}
                         <div style={{ display: "flex", gap: 8, marginTop: 10, paddingTop: 10, borderTop: "1px solid #26241f", flexWrap: "wrap" }}>
+                          <button className="ga-btn" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => { setRenaming(s.id); setRenameText(s.title || ""); }}>{t("rename")}</button>
                           <button className="ga-btn" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => editSession(s)}>{t("edit")}</button>
                           <button className="ga-btn" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => duplicateSession(s)}>{t("duplicate")}</button>
                           <button className="ga-btn" style={{ fontSize: 12, padding: "5px 10px", borderColor: "#E2572B", color: "#E2572B" }} onClick={() => deleteSession(s.id)}>{t("del")}</button>
